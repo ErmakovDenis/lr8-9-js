@@ -1,0 +1,25 @@
+{
+  "name": "users",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Сервис управления пользователями: front + back",
+  "workspaces": [
+    "front",
+    "back"
+  ],
+  "scripts": {
+    "dev:front": "npm run dev -w front",
+    "dev:back": "npm run dev -w back",
+    "build": "npm run build -w back && npm run build -w front",
+    "db:up": "npm run db:up -w back",
+    "db:down": "npm run db:down -w back",
+    "prisma:migrate": "npm run prisma:migrate -w back",
+    "prisma:generate": "npm run prisma:generate -w back",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,53 @@
+name: users
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: users-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: users
+      POSTGRES_USER: users
+      POSTGRES_PASSWORD: users
+    ports:
+      - "5432:5432"
+    volumes:
+      - users_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U users -d users"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  back:
+    build:
+      context: ./back
+    container_name: users-back
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://users:users@postgres:5432/users?schema=public
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      PORT: 3000
+      HOST: 0.0.0.0
+      VERIFICATION_CODE: ${VERIFICATION_CODE:-111111}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  front:
+    build:
+      context: ./front
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+    container_name: users-front
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - back
+
+volumes:
+  users_pg_data:
