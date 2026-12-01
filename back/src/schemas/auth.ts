@@ -45,8 +45,18 @@ export const passwordBodySchema = z.object({
     }),
 });
 
+export const refreshBodySchema = z.object({
+  refreshToken: z.string().min(20),
+});
+
+export const logoutBodySchema = z.object({
+  refreshToken: z.string().min(20).optional(),
+});
+
 export type RegisterBody = z.infer<typeof registerBodySchema>;
 export type VerifyBody = z.infer<typeof verifyBodySchema>;
 export type LoginBody = z.infer<typeof loginBodySchema>;
 export type ProfileBody = z.infer<typeof profileBodySchema>;
 export type PasswordBody = z.infer<typeof passwordBodySchema>;
+export type RefreshBody = z.infer<typeof refreshBodySchema>;
+export type LogoutBody = z.infer<typeof logoutBodySchema>;

@@ -22,7 +22,7 @@ export async function buildApp() {
   await app.register(jwt, {
     secret: config.jwtSecret,
     sign: {
-      expiresIn: "7d",
+      expiresIn: config.accessTokenTtl,
     },
   });
 

@@ -12,7 +12,7 @@ import type {
 type AuthState = {
   user: User | null;
   pendingUser: User | null;
-  token: string | null;
+  accessToken: string | null;
   status: "idle" | "loading" | "succeeded" | "failed";
   error: string | null;
   message: string | null;
@@ -24,7 +24,7 @@ const pending = readPendingUser();
 const initialState: AuthState = {
   user: boot?.user ?? null,
   pendingUser: pending,
-  token: boot?.token ?? null,
+  accessToken: boot?.accessToken ?? null,
   status: "idle",
   error: null,
   message: null,
@@ -88,11 +88,11 @@ export const restoreSession = createAsyncThunk(
   "auth/restoreSession",
   async (_, { rejectWithValue }) => {
     try {
-      if (!readSession()?.token) {
+      if (!readSession()?.accessToken) {
         return null;
       }
       return await api.fetchMe();
-      } catch (error) {
+    } catch (error) {
       writeSession(null);
       return rejectWithValue(
         error instanceof Error ? error.message : "Сессия истекла",
@@ -150,7 +150,7 @@ const authSlice = createSlice({
         state.pendingUser = action.payload.user;
         state.message = action.payload.message;
         state.user = null;
-        state.token = null;
+        state.accessToken = null;
       })
       .addCase(register.rejected, (state, action) => {
         state.status = "failed";
@@ -164,7 +164,7 @@ const authSlice = createSlice({
       .addCase(verify.fulfilled, (state, action) => {
         state.status = "succeeded";
         state.user = action.payload.user;
-        state.token = action.payload.token;
+        state.accessToken = action.payload.accessToken;
         state.pendingUser = null;
         state.message = "Аккаунт подтверждён";
       })
@@ -180,7 +180,7 @@ const authSlice = createSlice({
       .addCase(login.fulfilled, (state, action) => {
         state.status = "succeeded";
         state.user = action.payload.user;
-        state.token = action.payload.token;
+        state.accessToken = action.payload.accessToken;
         state.pendingUser = null;
         state.message = null;
       })
@@ -196,7 +196,7 @@ const authSlice = createSlice({
       })
       .addCase(logout.fulfilled, (state) => {
         state.user = null;
-        state.token = null;
+        state.accessToken = null;
         state.status = "idle";
         state.error = null;
         state.message = null;
@@ -204,12 +204,12 @@ const authSlice = createSlice({
       .addCase(restoreSession.fulfilled, (state, action) => {
         if (action.payload) {
           state.user = action.payload;
-          state.token = readSession()?.token ?? state.token;
+          state.accessToken = readSession()?.accessToken ?? state.accessToken;
         }
       })
       .addCase(restoreSession.rejected, (state) => {
         state.user = null;
-        state.token = null;
+        state.accessToken = null;
       })
       .addCase(updateProfile.pending, (state) => {
         state.status = "loading";

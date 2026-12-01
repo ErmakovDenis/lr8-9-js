@@ -2,6 +2,7 @@ import {
   readSession,
   writePendingUser,
   writeSession,
+  type StoredSession,
 } from "./session";
 import type {
   LoginInput,
@@ -36,10 +37,57 @@ type ErrorBody = {
   pendingUser?: User;
 };
 
+type AuthTokens = {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+};
+
+type AuthResponse = AuthTokens & { user: User };
+
+let refreshInFlight: Promise<StoredSession | null> | null = null;
+
+async function refreshSession(): Promise<StoredSession | null> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    const session = readSession();
+    if (!session?.refreshToken) return null;
+
+    try {
+      const response = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: session.refreshToken }),
+      });
+      if (!response.ok) {
+        writeSession(null);
+        return null;
+      }
+      const data = (await response.json()) as AuthTokens;
+      const next: StoredSession = {
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        user: session.user,
+      };
+      writeSession(next);
+      return next;
+    } catch {
+      writeSession(null);
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
   auth = false,
+  retried = false,
 ): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && !headers.has("Content-Type")) {
@@ -47,7 +95,7 @@ async function request<T>(
   }
 
   if (auth) {
-    const token = readSession()?.token;
+    const token = readSession()?.accessToken;
     if (!token) {
       throw new ApiError("Нужна авторизация", 401);
     }
@@ -62,6 +110,13 @@ async function request<T>(
     });
   } catch {
     throw new ApiError("Бэкенд недоступен. Проверьте, что users-back запущен.", 0);
+  }
+
+  if (response.status === 401 && auth && !retried && path !== "/auth/refresh") {
+    const renewed = await refreshSession();
+    if (renewed) {
+      return request<T>(path, options, auth, true);
+    }
   }
 
   if (response.status === 204) {
@@ -81,6 +136,16 @@ async function request<T>(
   return data;
 }
 
+function persistAuth(data: AuthResponse): AuthResponse {
+  writePendingUser(null);
+  writeSession({
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    user: data.user,
+  });
+  return data;
+}
+
 export async function register(input: RegisterInput): Promise<{
   user: User;
   message: string;
@@ -94,29 +159,21 @@ export async function register(input: RegisterInput): Promise<{
   return data;
 }
 
-export async function verify(
-  input: VerifyInput,
-): Promise<{ token: string; user: User }> {
-  const data = await request<{ token: string; user: User }>("/auth/verify", {
+export async function verify(input: VerifyInput): Promise<AuthResponse> {
+  const data = await request<AuthResponse>("/auth/verify", {
     method: "POST",
     body: JSON.stringify(input),
   });
-  writePendingUser(null);
-  writeSession({ token: data.token, user: data.user });
-  return data;
+  return persistAuth(data);
 }
 
-export async function login(
-  input: LoginInput,
-): Promise<{ token: string; user: User }> {
+export async function login(input: LoginInput): Promise<AuthResponse> {
   try {
-    const data = await request<{ token: string; user: User }>("/auth/login", {
+    const data = await request<AuthResponse>("/auth/login", {
       method: "POST",
       body: JSON.stringify(input),
     });
-    writePendingUser(null);
-    writeSession({ token: data.token, user: data.user });
-    return data;
+    return persistAuth(data);
   } catch (error) {
     if (error instanceof ApiError && error.pendingUser) {
       writePendingUser(error.pendingUser);
@@ -126,9 +183,17 @@ export async function login(
 }
 
 export async function logout(): Promise<void> {
+  const session = readSession();
   try {
-    if (readSession()?.token) {
-      await request<void>("/auth/logout", { method: "POST" }, true);
+    if (session?.accessToken) {
+      await request<void>(
+        "/auth/logout",
+        {
+          method: "POST",
+          body: JSON.stringify({ refreshToken: session.refreshToken }),
+        },
+        true,
+      );
     }
   } catch {
     // клиент всё равно чистит сессию
@@ -141,7 +206,7 @@ export async function fetchMe(): Promise<User> {
   const data = await request<{ user: User }>("/auth/me", {}, true);
   const session = readSession();
   if (session) {
-    writeSession({ token: session.token, user: data.user });
+    writeSession({ ...session, user: data.user });
   }
   return data.user;
 }
@@ -157,7 +222,7 @@ export async function updateProfile(input: ProfileUpdateInput): Promise<User> {
   );
   const session = readSession();
   if (session) {
-    writeSession({ token: session.token, user: data.user });
+    writeSession({ ...session, user: data.user });
   }
   return data.user;
 }

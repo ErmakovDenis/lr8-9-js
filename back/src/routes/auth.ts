@@ -3,9 +3,17 @@ import { Prisma } from "@prisma/client";
 import { config } from "../config.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
+import {
+  issueTokenPair,
+  revokeAllUserRefreshTokens,
+  revokeRefreshToken,
+  rotateRefreshToken,
+} from "../lib/tokens.js";
 import { toPublicUser } from "../lib/userMapper.js";
 import {
   loginBodySchema,
+  logoutBodySchema,
+  refreshBodySchema,
   registerBodySchema,
   verifyBodySchema,
 } from "../schemas/auth.js";
@@ -86,13 +94,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       data: { verified: true },
     });
 
-    const token = await reply.jwtSign({
-      sub: verifiedUser.id,
-      email: verifiedUser.email,
-    });
+    const tokens = await issueTokenPair(reply, verifiedUser);
 
     return {
-      token,
+      ...tokens,
       user: toPublicUser(verifiedUser),
     };
   });
@@ -118,21 +123,49 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
-    const token = await reply.jwtSign({
-      sub: user.id,
-      email: user.email,
-    });
+    const tokens = await issueTokenPair(reply, user);
 
     return {
-      token,
+      ...tokens,
       user: toPublicUser(user),
     };
+  });
+
+  app.post("/auth/refresh", async (request, reply) => {
+    const parsed = refreshBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message ?? "Некорректные данные",
+      });
+    }
+
+    const tokens = await rotateRefreshToken(reply, parsed.data.refreshToken);
+    if (!tokens) {
+      return reply
+        .status(401)
+        .send({ error: "Refresh token недействителен или истёк" });
+    }
+
+    return tokens;
   });
 
   app.post(
     "/auth/logout",
     { preHandler: [app.authenticate] },
-    async (_request, reply) => {
+    async (request, reply) => {
+      const parsed = logoutBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.status(400).send({
+          error: parsed.error.issues[0]?.message ?? "Некорректные данные",
+        });
+      }
+
+      if (parsed.data.refreshToken) {
+        await revokeRefreshToken(parsed.data.refreshToken);
+      } else {
+        await revokeAllUserRefreshTokens(request.user.sub);
+      }
+
       return reply.status(204).send();
     },
   );

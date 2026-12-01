@@ -19,6 +19,19 @@ services:
       timeout: 5s
       retries: 10
 
+  adminer:
+    image: adminer:4
+    container_name: users-adminer
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: pepa-linha
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   back:
     build:
       context: ./back
@@ -31,6 +44,8 @@ services:
       HOST: 0.0.0.0
       VERIFICATION_CODE: ${VERIFICATION_CODE:-111111}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
     ports:
       - "3000:3000"
     depends_on:
